@@ -126,3 +126,9 @@ export async function resolveAgent(stellarAccount: string): Promise<Agent> {
     MOCK_AGENTS[0]
   );
 }
+
+export type AgentDiscovery = { agents: Agent[]; failedAccounts: number };
+export async function discoverAgentsWithFailures(): Promise<AgentDiscovery> {
+  const { agents, discovery } = await discoverRegistry();
+  return { agents, failedAccounts: discovery.outcomes.filter((entry) => entry.status === "failed").length };
+}

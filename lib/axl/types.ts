@@ -4,13 +4,15 @@ import type { TraceRecord } from "@/lib/tracing/trace";
 export type TopologyResponse = {
   our_ipv6: string;
   our_public_key: string;
-  peers: TopologyPeerRaw[];
+  peers: TopologyPeerRaw[] | null;
   tree: unknown[];
 };
 
 export type TopologyPeerRaw = {
   addr: string;
   public_key: string;
+  up?: boolean;
+  /** Not sent by the vendored AXL node; such peers have an unknown observation. */
   last_seen?: string;
 };
 

@@ -9,6 +9,8 @@ import {
   Operation,
   TransactionBuilder,
 } from "@stellar/stellar-sdk";
+import type { AuditArtifact } from "@/lib/types";
+import { createAuditArtifact, encodeAuditPayload } from "./audit";
 import { auditEntryNames, sanitizeTaskId, taskAuditNamespace } from "./audit";
 import { STELLAR_TESTNET } from "./config";
 import {
@@ -38,6 +40,7 @@ export type SettlementResult = {
   txHash: string;
   ledger: number;
   feeCharged: string;
+  auditArtifact: AuditArtifact;
   auditKey: string;
   sourceAccount: string;
   destinationAccount: string;
@@ -96,15 +99,8 @@ export class StellarTestnetClient {
     if (Object.values(entryNames).some((name) => Object.hasOwn(sourceAccount.data_attr, name))) {
       throw new Error("Audit entries already exist for this task. Check the previous transaction before retrying.");
     }
-    const auditPayload = JSON.stringify({
-      taskId: request.taskId,
-      participants: request.participants,
-      riskScore: request.riskScore,
-      riskDecision: request.riskDecision,
-      outcome: request.outcome,
-      completedAt: new Date().toISOString(),
-    });
-    const auditDigest = createHash("sha256").update(auditPayload).digest();
+    const auditArtifact = createAuditArtifact(encodeAuditPayload(request, new Date()));
+    const auditDigest = Buffer.from(auditArtifact.digest, "hex");
     const participantDigest = createHash("sha256")
       .update(request.participants.join(","))
       .digest("hex");
@@ -157,6 +153,7 @@ export class StellarTestnetClient {
 
     return {
       operationId: auditKey,
+      auditArtifact,
       txHash: result.hash,
       ledger: result.ledger,
       feeCharged: transaction.fee,

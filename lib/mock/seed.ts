@@ -3,7 +3,6 @@ import type {
   CoordinationEvent,
   ExecutionResult,
   Task,
-  TopologySnapshot,
 } from "@/lib/types";
 
 export const MOCK_AGENTS: Agent[] = [
@@ -133,18 +132,6 @@ export const MOCK_EXECUTION_DEMO: ExecutionResult = {
     "Horizon accepted the transaction",
     "Ledger 1,234,567 confirmed",
   ],
-};
-
-export const MOCK_TOPOLOGY: TopologySnapshot = {
-  selfPeerId: "axl_orch_2pA7Q9rZyT4mK6jX3eF8wB1nD5oC0sLh",
-  peers: MOCK_AGENTS.map((agent, index) => ({
-    peerId: agent.axlPeerId,
-    agentName: agent.name,
-    hops: 1,
-    reachable: true,
-    lastSeen: new Date(Date.now() - 1000 * (index + 3)).toISOString(),
-  })),
-  takenAt: new Date().toISOString(),
 };
 
 function event(

@@ -23,6 +23,7 @@ import { CoordinationTimeline } from "@/components/coordination-timeline";
 import type { SettlementPauseState } from "@/lib/stellar/settlement-pause";
 import { ExecutionPanel } from "@/components/execution-panel";
 import { ReportExportButton } from "@/components/report-export-button";
+import { nextTopologyState } from "@/lib/axl/peer-health";
 import { TopologyWidget } from "@/components/topology-widget";
 import { cn, relativeTime } from "@/lib/utils";
 import { applyEvent } from "@/lib/tasks/projection";
@@ -104,7 +105,7 @@ export function TaskDetailClient({
   onRevision: (revision: number | undefined) => void;
 }) {
   const [live, setLive] = useState({ task: initialTask, events: initialEvents, execution: initialExecution });
-  const [topology, setTopology] = useState<TopologySnapshot | null>(null);
+  const [topology, setTopology] = useState<TopologySnapshot | null | undefined>(undefined);
   // Polling takes over when its event history catches up to the stream.
   const snapshot = live.events.length > initialEvents.length
     ? live
@@ -150,21 +151,28 @@ export function TaskDetailClient({
     return () => clearInterval(t);
   }, []);
 
-  /* Poll AXL topology every 5s */
+  /* Poll AXL topology, waiting 5s after each response so polls never overlap */
   useEffect(() => {
-    async function fetchTopology() {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    async function pollTopology() {
+      let received: TopologySnapshot | null = null;
       try {
-        const res = await fetch("/api/topology");
-        if (!res.ok) return;
-        const data = await res.json();
-        setTopology(data.topology ?? null);
+        const res = await fetch("/api/topology", { signal: AbortSignal.timeout(15_000) });
+        if (res.ok) received = (await res.json()).topology ?? null;
       } catch {
-        /* ignore */
+        /* a failed poll marks the last snapshot stale below */
       }
+      if (cancelled) return;
+      setTopology((previous) => nextTopologyState(previous, received, Date.now()));
+      timer = setTimeout(pollTopology, 5000);
     }
-    fetchTopology();
-    const t = setInterval(fetchTopology, 5000);
-    return () => clearInterval(t);
+    pollTopology();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, []);
 
   const statusMeta = STATUS_BADGE[task.status];

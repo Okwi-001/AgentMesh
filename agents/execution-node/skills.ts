@@ -64,6 +64,7 @@ export async function executeIntent(params: Record<string, unknown>): Promise<vo
       txHash: result.txHash,
       ledger: result.ledger,
       feeCharged: result.feeCharged,
+        auditArtifact: result.auditArtifact,
       auditKey: result.auditKey,
       sourceAccount: result.sourceAccount,
       destinationAccount: result.destinationAccount,

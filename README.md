@@ -400,6 +400,8 @@ cd axl/source
 go test ./...
 ```
 
+`pnpm audit:verify <artifact.json> <expected-digest>` checks an exported [audit artifact](./STELLAR_TESTNET.md#verify-an-audit-artifact-offline) offline.
+
 | Path | Contents |
 | --- | --- |
 | [`app/`](./app) | Next.js dashboard, agent directory, task views, and audit history browser |

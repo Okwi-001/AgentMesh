@@ -111,6 +111,16 @@ export const CoordinationEventSchema = z.object({
 });
 export type CoordinationEvent = z.infer<typeof CoordinationEventSchema>;
 
+/** The exact audit bytes hashed into the settlement transaction. */
+export const AuditArtifactSchema = z.strictObject({
+  version: z.literal(1),
+  algorithm: z.literal("sha256"),
+  encoding: z.literal("base64"),
+  payload: z.string().min(1),
+  digest: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export type AuditArtifact = z.infer<typeof AuditArtifactSchema>;
+
 export const ExecutionStatusSchema = z.enum([
   "queued",
   "running",
@@ -138,19 +148,29 @@ export const ExecutionResultSchema = z.object({
   logs: z.array(z.string()).default([]),
   errorMessage: z.string().optional(),
   blockedReason: z.string().optional(),
+
+  /** Absent on receipts created before artifacts were stored. */
+  auditArtifact: AuditArtifactSchema.optional(),
 });
 export type ExecutionResult = z.infer<typeof ExecutionResultSchema>;
 
 export const TopologyPeerSchema = z.object({
   peerId: z.string(),
   agentName: z.string().optional(),
+  nameLookup: z.enum(["resolved", "unregistered", "failed"]),
   hops: z.number().int().nonnegative(),
+  /** Whether the latest snapshot confirms a live link. */
   reachable: z.boolean(),
+  /** Age of lastSeen; see lib/axl/peer-health.ts for the rules. */
+  observation: z.enum(["fresh", "stale", "unknown"]),
+  /** Source timestamp exactly as AXL reported it, never substituted. */
   lastSeen: z.string().optional(),
 });
 export type TopologyPeer = z.infer<typeof TopologyPeerSchema>;
 
 export const TopologySnapshotSchema = z.object({
+  /** stale: the node is unavailable and this is the last successful snapshot. */
+  status: z.enum(["live", "stale"]),
   selfPeerId: z.string(),
   peers: z.array(TopologyPeerSchema),
   takenAt: z.string(),

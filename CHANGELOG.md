@@ -55,6 +55,16 @@ versioning for repository releases while it remains experimental.
   through the Next proxy, and resume strictly after the last seen event
   (unknown ids safely replay history; the timeline reconciles by event
   id without duplicates). Disconnects release heartbeat/listener state.
+- Versioned audit artifacts containing the exact bytes behind each on-chain
+  digest, stored with the receipt and downloadable from the task page.
+- `pnpm audit:verify` to check an exported artifact offline.
+- Fresh, stale, and unknown peer observations in `/api/topology` and the topology
+  widget, with the last successful snapshot kept visibly stale during an outage.
+
+### Changed
+
+- `/api/topology` no longer invents `last_seen` times or returns demo peers when
+  the AXL node is unavailable.
 
 ## [0.1.0] - 2026-12-13
 

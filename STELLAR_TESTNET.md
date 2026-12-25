@@ -145,6 +145,53 @@ transaction and audit namespace. Set `STELLAR_EXECUTOR_ACCOUNT` to the executor 
 G-address. The browser pages through Horizon operations, filters by audit key, and
 labels incomplete receipts, deleted entries, and unrecognized data names.
 
+## Verify an audit artifact offline
+
+New receipts store the exact bytes behind `audit.<task-id>.sha256`. On the task
+page choose **Download JSON** under *audit artifact*, or save the response of
+`GET /tasks/<task-id>` from the backend. Copy the expected digest from the
+`audit.<task-id>.sha256` operation in the transaction, not from the artifact,
+then run:
+
+```bash
+pnpm audit:verify agentmesh-audit-<task-id>.json <expected-digest>
+```
+
+The command makes no network requests. The digest may be 64 hex characters or
+the base64 value Horizon returns.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | `MATCH`: the bytes hash to the expected digest; the decoded payload is printed |
+| `1` | `MISMATCH`: the content is not what was recorded |
+| `2` | `MISSING` or `INVALID`: no artifact, a malformed encoding, or an unsupported version |
+
+### Artifact format, version 1
+
+```json
+{
+  "version": 1,
+  "algorithm": "sha256",
+  "encoding": "base64",
+  "payload": "<base64 of the hashed bytes>",
+  "digest": "<64 lowercase hex characters>"
+}
+```
+
+`payload` is canonical, padded RFC 4648 base64. It decodes to compact UTF-8 JSON
+without a byte order mark, with fields in this order: `taskId`, `participants`,
+`riskScore` (omitted when absent), `riskDecision`, `outcome`, `completedAt`.
+Hash the decoded bytes as they are: reformatting the JSON, reordering fields or
+normalizing Unicode changes the digest. Task prompts and environment values are
+not part of the payload.
+
+### Older receipts
+
+Receipts created before artifacts were stored report `MISSING`. Their hashed
+bytes included a completion timestamp that was not kept, so do not rebuild an
+artifact from the task record. The payment, risk entry and on-chain digest can
+still be inspected in the transaction.
+
 ## Reset disposable testnet identities
 
 Move the ignored `.env.local` out of the project, then run the bootstrap command again. Do not reuse any of these seeds on mainnet.

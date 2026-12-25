@@ -1,3 +1,4 @@
+import { receiptFromEvent } from "@/lib/execution-receipt";
 /**
  * The one place that turns coordination events into task state. The backend,
  * the file store and the detail page all use it, so a refresh shows the same
@@ -65,6 +66,7 @@ export function applyEvent(snapshot: TaskSnapshot, event: CoordinationEvent): Ta
         task.executionTxHash = txHash;
         task.executionLedger = num(data.ledger);
         execution = {
+          ...receiptFromEvent(event),
           taskId: task.id,
           operationId: text(data.operationId) ?? "stellar-payment",
           txHash,

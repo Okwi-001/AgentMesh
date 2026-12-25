@@ -318,6 +318,9 @@ test("a passing settlement signs exactly what the preflight estimated", async ()
 
   const transaction = TransactionBuilder.fromXDR(submitted[0], Networks.TESTNET);
   assert.equal(transaction.fee, String(estimate?.fee));
+  const digestEntry = transaction.operations[1];
+  assert.ok(digestEntry.type === "manageData" && digestEntry.value);
+  assert.equal(Buffer.from(digestEntry.value).toString("hex"), result.auditArtifact.digest);
   assert.deepEqual(
     transaction.operations.map((operation) =>
       operation.type === "manageData" ? operation.name : operation.type

@@ -22,6 +22,22 @@ AXL node 4 :9005  execution-node  → A2A :8005
 
 Each AXL node has an independent ed25519 identity. The Stellar identity is a separate G-address linked to that peer through the account&apos;s `axl.peer_id` data entry.
 
+### Peer health
+
+`GET /api/topology` returns `{ "topology": snapshot }`. Each peer keeps the `last_seen` value AXL reported and an `observation` derived from it:
+
+| Observation | Rule |
+| --- | --- |
+| `fresh` | `last_seen` is at most 30 seconds old (up to 5 seconds of future clock skew is accepted) |
+| `stale` | `last_seen` is more than 30 seconds old |
+| `unknown` | `last_seen` is missing, invalid, or further in the future |
+
+`reachable` is separate: it follows the node's `up` link flag unless `last_seen` is stale, and requires a fresh observation when `up` is absent. The vendored AXL node reports `up` but not `last_seen`, so its peers are `unknown` with a reachable or unreachable link. No timestamp is invented for them.
+
+Links to the same public key are merged. `nameLookup` is `failed` when the Stellar registry could not be fully read, in which case the last known name is kept.
+
+During an AXL outage the last successful snapshot is returned with `status: "stale"`, its original `takenAt`, and no reachable peers. The next successful poll returns `status: "live"`. `topology` is `null` if the node has never answered; demo peers are not substituted. The snapshot is held in process memory.
+
 ## Stellar identity and discovery
 
 `STELLAR_AGENT_ACCOUNTS` lists the known testnet G-addresses. The registry loads each account from Horizon and decodes its base64 account data entries. Agent selection uses the resulting role and capability fields; UI labels and AXL routing use `agent.name` and `axl.peer_id`.
@@ -39,7 +55,7 @@ An approved execution creates one classic Stellar transaction with four operatio
 3. `manageData` entry containing the risk decision and score;
 4. `manageData` entry containing a SHA-256 digest of the participant list.
 
-The memo is `agentmesh:<task-id>`. The audit payload hashes the task ID, participants, risk score, decision, outcome, and completion timestamp.
+The memo is `agentmesh:<task-id>`. The audit payload hashes the task ID, participants, risk score, decision, outcome, and completion timestamp. The settlement client returns those exact bytes as a versioned audit artifact, which is stored with the receipt on both the direct and AXL paths. See the [runbook](./STELLAR_TESTNET.md#verify-an-audit-artifact-offline) for the format and the offline verifier.
 
 Because payment and audit operations share one envelope, Stellar&apos;s transaction atomicity guarantees that either all operations commit or none do.
 
