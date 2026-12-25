@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import test from "node:test";
+import type { TopologySnapshot } from "@/lib/types";
 import {
   formatSmokeReport,
   parseSmokeArgs,
@@ -39,7 +40,12 @@ function healthy(path: string): FixtureReply {
     return {
       type: "application/json",
       body: JSON.stringify({
-        topology: { selfPeerId: "peer-0", peers: [], takenAt: EVENT.timestamp },
+        topology: {
+          status: "live",
+          selfPeerId: "peer-0",
+          peers: [],
+          takenAt: EVENT.timestamp,
+        } satisfies TopologySnapshot,
       }),
     };
   }

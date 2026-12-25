@@ -75,7 +75,7 @@ test("analyzeToken rejects non-object responses", async () => {
 });
 
 test("analyzeToken rejects missing fields and blank evidence", async () => {
-  const { summary: _summary, ...missingSummary } = validResearch;
+  const missingSummary = { ...validResearch, summary: undefined };
   await assert.rejects(
     analyzeToken(
       { prompt: "XLM?" },

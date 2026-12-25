@@ -109,6 +109,8 @@ test("a paused payment makes no Horizon calls", async () => {
 
 test("read-only work remains available and lifting the pause allows new requests", async () => {
   await withTempPauseFile({ paused: true }, async (file) => {
+    assert.equal(requiresSettlement("research"), false);
+    assert.equal(requiresSettlement("execution-request"), true);
     assert.equal(admitSettlement("execution-request").allowed, false);
     assert.deepEqual(admitSettlement("research"), { allowed: false, kind: "read-only" });
     fs.writeFileSync(file, JSON.stringify({ paused: false }));

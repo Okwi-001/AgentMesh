@@ -44,7 +44,7 @@ async function main(): Promise<void> {
 
   const topology = await client.getTopology();
   console.log(
-    `[axl-simulator] topology: ${topology.peers.length} fixture peers`
+    `[axl-simulator] topology: ${topology.peers?.length ?? 0} fixture peers`
   );
 
   const fixtureInbound = await client.recv();

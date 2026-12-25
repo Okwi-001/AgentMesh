@@ -29,6 +29,7 @@ async function withSimulator(
 test("topology returns deterministic fixture peers", async (t) => {
   await withSimulator(t, {}, async (client, _simulator, handle) => {
     const topology = await client.getTopology();
+    assert.ok(Array.isArray(topology.peers), "Simulator must provide the peer list");
     assert.equal(topology.our_public_key, FIXTURE_PEER_IDS.orchestrator);
     assert.deepEqual(
       topology.peers.map((peer) => peer.public_key),
