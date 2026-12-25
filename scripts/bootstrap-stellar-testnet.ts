@@ -1,8 +1,8 @@
 #!/usr/bin/env tsx
 import fs from "node:fs";
-
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 import { config, parse } from "dotenv";
 import {
   Horizon,
@@ -12,6 +12,7 @@ import {
   TransactionBuilder,
   NotFoundError,
 } from "@stellar/stellar-sdk";
+import { networkConfig } from "@/lib/config/runtime";
 
 const root = process.cwd();
 
@@ -107,6 +108,9 @@ const AGENT_DEFINITIONS: Omit<BootstrapAgentData, "keypair">[] = [
   },
 ];
 
+const ENV_LINE_PATTERN =
+  /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/;
+
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -134,28 +138,63 @@ function keypairFrom(secret?: string): Keypair {
   return secret ? Keypair.fromSecret(secret) : Keypair.random();
 }
 
-function readEnvFile(envPath: string): Record<string, string> {
-  if (!fs.existsSync(envPath)) return {};
+function readEnvFile(envPath: string): {
+  text: string;
+  values: Record<string, string>;
+} {
+  let text: string;
   try {
-    return parse(fs.readFileSync(envPath, "utf8"));
-  } catch {
-    return {};
+    text = fs.readFileSync(envPath, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return { text: "", values: {} };
+    }
+    throw error;
   }
+  return { text, values: parse(text) };
+}
+
+function upsertEnvText(
+  existingText: string,
+  existingValues: Record<string, string>,
+  updates: Record<string, string>
+): string {
+  const lines =
+    existingText.length > 0
+      ? existingText.replace(/\r?\n$/, "").split(/\r?\n/)
+      : [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const line of lines) {
+    const key = ENV_LINE_PATTERN.exec(line)?.[1];
+    if (key !== undefined && Object.prototype.hasOwnProperty.call(updates, key)) {
+      if (!seen.has(key)) {
+        result.push(
+          existingValues[key] === updates[key] ? line : `${key}=${updates[key]}`
+        );
+        seen.add(key);
+      }
+      continue;
+    }
+    result.push(line);
+  }
+
+  for (const [key, value] of Object.entries(updates)) {
+    if (!seen.has(key)) result.push(`${key}=${value}`);
+  }
+
+  return `${result.join("\n")}\n`;
 }
 
 function writeEnvFileAtomic(
   envPath: string,
-  entries: Record<string, string>
+  content: string,
+  existingText: string
 ): void {
   const dir = path.dirname(envPath);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  const content = `${Object.entries(entries)
-    .map(([key, value]) => `${key}=${value}`)
-    .join("\n")}\n`;
-  const existing = fs.existsSync(envPath)
-    ? fs.readFileSync(envPath, "utf8")
-    : null;
-  if (existing === content) return;
+  if (existingText === content) return;
   const tmp = path.join(
     dir,
     `.${path.basename(envPath)}.${process.pid}.${Date.now()}.tmp`
@@ -191,13 +230,17 @@ export class StellarTestnetBootstrap {
     this.envPath =
       options.envPath ??
       path.join(options.rootDir ?? root, ".env.local");
+    const networkDefaults =
+      options.horizonUrl && options.friendbotUrl
+        ? undefined
+        : networkConfig(process.env);
     this.horizonUrl =
       options.horizonUrl ??
-      process.env.STELLAR_HORIZON_URL ??
+      networkDefaults?.horizonUrl ??
       "https://horizon-testnet.stellar.org";
     this.friendbotUrl =
       options.friendbotUrl ??
-      process.env.STELLAR_FRIENDBOT_URL ??
+      networkDefaults?.friendbotUrl ??
       "https://friendbot.stellar.org";
     this.server =
       options.server ??
@@ -210,7 +253,8 @@ export class StellarTestnetBootstrap {
   }
 
   async run(): Promise<BootstrapResult> {
-    const existing = readEnvFile(this.envPath);
+    // File read errors must stop the run before any write or network call.
+    const { text: existingText, values: existing } = readEnvFile(this.envPath);
 
     // Generate or reuse identities. Persist before any network operation.
     const keys: BootstrapKeypairs = {
@@ -220,26 +264,29 @@ export class StellarTestnetBootstrap {
       execution: keypairFrom(existing.STELLAR_EXECUTOR_SECRET),
     };
 
-    const generatedEnv: Record<string, string> = { ...existing };
-    generatedEnv.STELLAR_HORIZON_URL = this.horizonUrl;
-    generatedEnv.STELLAR_FRIENDBOT_URL = this.friendbotUrl;
-    generatedEnv.STELLAR_ORCHESTRATOR_SECRET = keys.orchestrator.secret();
-    generatedEnv.STELLAR_ORCHESTRATOR_ACCOUNT = keys.orchestrator.publicKey();
-    generatedEnv.STELLAR_RESEARCH_SECRET = keys.research.secret();
-    generatedEnv.STELLAR_RISK_SECRET = keys.risk.secret();
-    generatedEnv.STELLAR_EXECUTOR_SECRET = keys.execution.secret();
-    generatedEnv.STELLAR_AGENT_ACCOUNTS = [
-      keys.research.publicKey(),
-      keys.risk.publicKey(),
-      keys.execution.publicKey(),
-    ].join(",");
-    generatedEnv.STELLAR_EXECUTION_DESTINATION = keys.orchestrator.publicKey();
-    if (!generatedEnv.STELLAR_EXECUTION_AMOUNT_XLM) {
-      generatedEnv.STELLAR_EXECUTION_AMOUNT_XLM = "0.0000001";
+    const updates: Record<string, string> = {
+      STELLAR_HORIZON_URL: this.horizonUrl,
+      STELLAR_FRIENDBOT_URL: this.friendbotUrl,
+      STELLAR_ORCHESTRATOR_SECRET: keys.orchestrator.secret(),
+      STELLAR_ORCHESTRATOR_ACCOUNT: keys.orchestrator.publicKey(),
+      STELLAR_RESEARCH_SECRET: keys.research.secret(),
+      STELLAR_RISK_SECRET: keys.risk.secret(),
+      STELLAR_EXECUTOR_SECRET: keys.execution.secret(),
+      STELLAR_AGENT_ACCOUNTS: [
+        keys.research.publicKey(),
+        keys.risk.publicKey(),
+        keys.execution.publicKey(),
+      ].join(","),
+      STELLAR_EXECUTION_AMOUNT_XLM:
+        existing.STELLAR_EXECUTION_AMOUNT_XLM?.trim() || "0.0000001",
+    };
+    if (!existing.STELLAR_EXECUTION_DESTINATION?.trim()) {
+      updates.STELLAR_EXECUTION_DESTINATION = keys.orchestrator.publicKey();
     }
 
-    // Persist identities safely before network operations.
-    writeEnvFileAtomic(this.envPath, generatedEnv);
+    // Preserve unrelated lines (including quoted values) and existing entries.
+    const nextText = upsertEnvText(existingText, existing, updates);
+    writeEnvFileAtomic(this.envPath, nextText, existingText);
 
     // Fund accounts with bounded retries and missing-vs-transient distinction.
     for (const keypair of Object.values(keys)) {
@@ -364,12 +411,8 @@ export { bootstrapStellarTestnet as default };
 
 export async function main(): Promise<void> {
   config({ path: path.join(root, ".env.local") });
-  const horizonUrl =
-    process.env.STELLAR_HORIZON_URL ?? "https://horizon-testnet.stellar.org";
-  const friendbotUrl =
-    process.env.STELLAR_FRIENDBOT_URL ?? "https://friendbot.stellar.org";
   try {
-    await bootstrapStellarTestnet({ horizonUrl, friendbotUrl });
+    await bootstrapStellarTestnet();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(message);
@@ -377,12 +420,20 @@ export async function main(): Promise<void> {
   }
 }
 
-// Auto-run when executed directly
-const isMain =
-  typeof process !== "undefined" &&
-  Array.isArray(process.argv) &&
-  process.argv[1] !== undefined &&
-  /bootstrap-stellar-testnet/.test(process.argv[1]);
-if (isMain) {
+// Run only when this file is the exact entry point. Importing this module
+// (for example from a test file whose name contains "bootstrap-stellar-testnet")
+// must not run bootstrap, write .env.local, or touch Stellar Testnet.
+function isEntryPoint(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  const modulePath = fileURLToPath(import.meta.url);
+  try {
+    return fs.realpathSync(entry) === fs.realpathSync(modulePath);
+  } catch {
+    return path.resolve(entry) === path.resolve(modulePath);
+  }
+}
+
+if (isEntryPoint()) {
   void main();
 }

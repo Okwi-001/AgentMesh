@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TraceRecordSchema } from "@/lib/tracing/trace";
 
 /* Agent — a Stellar-account identity running its own AXL node. */
 export const AgentRoleSchema = z.enum(["researcher", "evaluator", "executor"]);
@@ -55,6 +56,8 @@ export const TaskSchema = z.object({
   status: TaskStatusSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
+  /** Number of events recorded for the task; increases with every change. */
+  revision: z.number().int().positive().optional(),
   participants: z.array(z.string()).default([]),
   riskScore: z.number().min(0).max(10).optional(),
   riskDecision: z.enum(["approved", "rejected"]).optional(),
@@ -62,6 +65,9 @@ export const TaskSchema = z.object({
   executionLedger: z.number().optional(),
   auditKey: z.string().optional(),
   finalSummary: z.string().optional(),
+  failureReason: z.string().optional(),
+  runState: z.enum(["queued", "running", "completed"]).optional(),
+  archivedAt: z.string().optional(),
 });
 export type Task = z.infer<typeof TaskSchema>;
 
@@ -101,8 +107,19 @@ export const CoordinationEventSchema = z.object({
   data: z.record(z.string(), z.unknown()).optional(),
   timestamp: z.string(),
   layer: z.enum(["stellar", "gensyn", "system"]).default("gensyn"),
+  trace: TraceRecordSchema.optional(),
 });
 export type CoordinationEvent = z.infer<typeof CoordinationEventSchema>;
+
+/** The exact audit bytes hashed into the settlement transaction. */
+export const AuditArtifactSchema = z.strictObject({
+  version: z.literal(1),
+  algorithm: z.literal("sha256"),
+  encoding: z.literal("base64"),
+  payload: z.string().min(1),
+  digest: z.string().regex(/^[0-9a-f]{64}$/),
+});
+export type AuditArtifact = z.infer<typeof AuditArtifactSchema>;
 
 export const ExecutionStatusSchema = z.enum([
   "queued",
@@ -120,24 +137,40 @@ export const ExecutionResultSchema = z.object({
   txHash: z.string().optional(),
   ledger: z.number().optional(),
   feeCharged: z.string().optional(),
+  auditKey: z.string().optional(),
+  sourceAccount: z.string().optional(),
+  destinationAccount: z.string().optional(),
+  amountXlm: z.string().optional(),
+  participants: z.array(z.string()).optional(),
   chain: z.literal("stellar-testnet").default("stellar-testnet"),
   startedAt: z.string(),
   completedAt: z.string().optional(),
   logs: z.array(z.string()).default([]),
   errorMessage: z.string().optional(),
+  blockedReason: z.string().optional(),
+
+  /** Absent on receipts created before artifacts were stored. */
+  auditArtifact: AuditArtifactSchema.optional(),
 });
 export type ExecutionResult = z.infer<typeof ExecutionResultSchema>;
 
 export const TopologyPeerSchema = z.object({
   peerId: z.string(),
   agentName: z.string().optional(),
+  nameLookup: z.enum(["resolved", "unregistered", "failed"]),
   hops: z.number().int().nonnegative(),
+  /** Whether the latest snapshot confirms a live link. */
   reachable: z.boolean(),
+  /** Age of lastSeen; see lib/axl/peer-health.ts for the rules. */
+  observation: z.enum(["fresh", "stale", "unknown"]),
+  /** Source timestamp exactly as AXL reported it, never substituted. */
   lastSeen: z.string().optional(),
 });
 export type TopologyPeer = z.infer<typeof TopologyPeerSchema>;
 
 export const TopologySnapshotSchema = z.object({
+  /** stale: the node is unavailable and this is the last successful snapshot. */
+  status: z.enum(["live", "stale"]),
   selfPeerId: z.string(),
   peers: z.array(TopologyPeerSchema),
   takenAt: z.string(),
